@@ -114,3 +114,80 @@ test('a conversation left idle past the TTL starts over', async () => {
     await h.close();
   }
 });
+
+test('a day without an hour asks for the hour, then keeps both', async () => {
+  const h = await startHarness();
+  try {
+    await h.text('احجز');
+    await h.text('تنظيف سجاد');
+    const dayOnly = await h.text('الخميس');
+    assert.match(dayOnly.reply, /الساعة كام/);
+
+    const timeOnly = await h.text('الساعة ١ بليل');
+    assert.match(timeOnly.reply, /المنطقة|العنوان/);
+
+    const area = await h.text('المعادي');
+    assert.match(area.reply, /الملخص/);
+    assert.match(area.reply, /الخميس الساعة ١ بليل/);
+
+    await h.text('أيوه');
+    assert.equal(h.bot.bookings[0].dateTime, 'الخميس الساعة ١ بليل');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a time typed into the area question is rejected, not stored as the area', async () => {
+  const h = await startHarness();
+  try {
+    await h.text('احجز');
+    await h.text('تنظيف منازل');
+    await h.text('بكرة الساعة ١٠ الصبح');
+
+    const wrong = await h.text('الساعة ١ بليل');
+    assert.match(wrong.reply, /ده ميعاد مش منطقة/);
+    assert.doesNotMatch(wrong.reply, /الملخص/);
+
+    const right = await h.text('مدينة نصر، شارع عباس العقاد');
+    assert.match(right.reply, /الملخص/);
+    assert.match(right.reply, /المنطقة: مدينة نصر/);
+
+    await h.text('تمام');
+    assert.equal(h.bot.bookings[0].area, 'مدينة نصر، شارع عباس العقاد');
+  } finally {
+    await h.close();
+  }
+});
+
+test('an address with a number is still accepted as the area', async () => {
+  const h = await startHarness();
+  try {
+    await h.text('احجز');
+    await h.text('كهرباء');
+    await h.text('بكرة ١٠');
+    const address = await h.text('١٢ شارع عباس العقاد، الدور ٣');
+    assert.match(address.reply, /الملخص/);
+  } finally {
+    await h.close();
+  }
+});
+
+test('an unclear answer at the confirmation repeats a short hint, not the whole summary', async () => {
+  const h = await startHarness();
+  try {
+    await h.text('احجز');
+    await h.text('تنظيف منازل');
+    await h.text('بكرة ١٠ الصبح');
+    await h.text('فيصل');
+    const summary = await h.text('مش متأكد');
+    assert.match(summary.reply, /مفهمتش/);
+    assert.doesNotMatch(summary.reply, /الملخص/);
+    assert.equal(h.bot.bookings.length, 0);
+
+    const yes = await h.text('أيوه');
+    assert.match(yes.reply, /BK-/);
+    assert.equal(h.bot.bookings.length, 1);
+  } finally {
+    await h.close();
+  }
+});
