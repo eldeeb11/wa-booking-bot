@@ -4,6 +4,7 @@ import { ConversationStore, SeenStore } from './state.js';
 import { createWhatsAppClient } from './whatsapp.js';
 import { createGemini } from './gemini.js';
 import { createBot } from './bot.js';
+import { createUnderstanding } from './understand.js';
 import { createApp } from './app.js';
 import { COPY } from './replies.js';
 import { logWhatsAppState } from './diagnostics.js';
@@ -24,7 +25,8 @@ const whatsapp = createWhatsAppClient({
   baseUrl: config.graphBaseUrl,
 });
 const gemini = createGemini({ apiKey: config.geminiApiKey, model: config.geminiModel, baseUrl: config.geminiBaseUrl });
-const bot = createBot({ store, gemini, services: config.services });
+const understanding = createUnderstanding({ gemini, services: config.services });
+const bot = createBot({ store, gemini, understanding, services: config.services });
 const app = createApp({ config, store, seen, whatsapp, bot });
 app.setTextOnlyReply(COPY.textOnly);
 
