@@ -53,12 +53,15 @@ export function createApp({ config, store, seen, whatsapp, bot, log = console })
           if (!msg?.from || !msg?.id) continue;
           if (!seen.claim(msg.id)) continue;
           if (msg.type !== 'text' || !msg.text?.body) {
+            log.log(`[inbound] from=${msg.from} type=${msg.type} id=${msg.id}`);
             await whatsapp.sendText(msg.from, botTextOnly());
             continue;
           }
+          log.log(`[inbound] from=${msg.from} type=text textLen=${msg.text.body.length} id=${msg.id}`);
           try {
             const reply = await bot.handle({ from: msg.from, text: msg.text.body, name: msg.profile?.name });
-            await whatsapp.sendText(msg.from, reply);
+            const result = await whatsapp.sendText(msg.from, reply);
+            log.log(`[outbound] to=${msg.from} ok=${result.ok} replyLen=${reply.length}`);
           } catch (err) {
             log.error('[app] reply failed', err?.message || err);
           }
