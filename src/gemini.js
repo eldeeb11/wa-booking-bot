@@ -9,8 +9,7 @@ export function createGemini({
 } = {}) {
   const enabled = Boolean(apiKey);
 
-  async function ask(systemInstruction, userText) {
-    if (!enabled) return null;
+  async function once(systemInstruction, userText) {
     const url = `${baseUrl}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const body = {
       systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -40,6 +39,15 @@ export function createGemini({
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // One retry: the free tier returns 503/429 under load, and a booking step must not stall.
+  async function ask(systemInstruction, userText) {
+    if (!enabled) return null;
+    const first = await once(systemInstruction, userText);
+    if (first) return first;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return once(systemInstruction, userText);
   }
 
   return { ask, enabled };
