@@ -71,6 +71,16 @@ function looksLikeTimeNotAddress(normalized) {
   return TIME_HINTS.some((hint) => normalized.includes(hint));
 }
 
+// "قصر النيل يوم الخميس الساعة 10" + area "قصر النيل" → "يوم الخميس الساعة 10"
+function stripOtherFields(value, others) {
+  let out = String(value || '');
+  for (const other of others) {
+    if (!other || other.length < 3) continue;
+    out = out.split(other).join(' ');
+  }
+  return out.replace(/\s+/g, ' ').replace(/^[،,\-\s]+|[،,\-\s]+$/g, '').trim();
+}
+
 function cleanModelReply(text) {
   if (!text) return '';
   const cleaned = String(text)
@@ -126,6 +136,8 @@ export function createBot({
       case 'provide_service':
         if (result.valid && result.service) {
           next.service = result.service;
+          if (result.area) next.area = result.area;
+          if (result.dateTime) next.dateTime = stripOtherFields(result.dateTime, [result.area, result.service]);
           next.state = STATE.DATETIME;
           store.set(from, next);
           return COPY.askDateTime;
@@ -133,11 +145,13 @@ export function createBot({
         return null;
       case 'provide_datetime':
         if (result.valid && result.dateTime) {
-          next.dateTime = result.dateTime;
-          next.state = STATE.AREA;
+          if (result.area) next.area = result.area;
+          if (result.service) next.service = result.service;
+          next.dateTime = stripOtherFields(result.dateTime, [result.area, result.service]) || result.dateTime;
+          next.state = next.area ? STATE.CONFIRM : STATE.AREA;
           next.needTime = false;
           store.set(from, next);
-          return COPY.askArea;
+          return askNext(next);
         }
         if (result.dateTime && hasDay(normalize(result.dateTime)) && !hasClockTime(normalize(result.dateTime))) {
           next.dayText = result.dateTime;
@@ -150,6 +164,8 @@ export function createBot({
       case 'provide_area':
         if (result.valid && result.area) {
           next.area = result.area;
+          if (result.dateTime) next.dateTime = stripOtherFields(result.dateTime, [result.area]);
+          if (result.service) next.service = result.service;
           next.state = STATE.CONFIRM;
           store.set(from, next);
           return COPY.summary(next);
