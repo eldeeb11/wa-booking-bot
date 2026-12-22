@@ -4,6 +4,7 @@
 export async function logWhatsAppState({
   phoneNumberId,
   accessToken,
+  appSecret = '',
   wabaId = '',
   subscribe = false,
   apiVersion = 'v27.0',
@@ -34,6 +35,20 @@ export async function logWhatsAppState({
       `${phoneNumberId}?fields=display_phone_number,verified_name,status,quality_rating,code_verification_status,platform_type`,
     );
     log.log(`[diag] phone ${phoneNumberId} -> ${JSON.stringify(number)}`);
+
+    const app = await call('app?fields=id,name,link');
+    log.log(`[diag] token-app -> ${JSON.stringify(app)}`);
+
+    if (app?.id && appSecret) {
+      const subsUrl = `${baseUrl}/${apiVersion}/${app.id}/subscriptions?access_token=${encodeURIComponent(`${app.id}|${appSecret}`)}`;
+      try {
+        const res = await fetchImpl(subsUrl);
+        const json = await res.json().catch(() => ({}));
+        log.log(`[diag] app-subscriptions ${app.id} -> ${JSON.stringify(json)}`);
+      } catch (err) {
+        log.log(`[diag] app-subscriptions failed -> ${String(err?.message || err)}`);
+      }
+    }
 
     const accounts = await call('me/whatsapp_business_accounts?fields=id,name');
     log.log(`[diag] waba-list -> ${JSON.stringify(accounts)}`);
