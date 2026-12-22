@@ -40,6 +40,7 @@ server.listen(config.port, () => {
   logWhatsAppState({
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
+    appSecret: config.appSecret,
     wabaId: config.wabaId,
     subscribe: config.subscribeApp,
     apiVersion: config.graphApiVersion,
