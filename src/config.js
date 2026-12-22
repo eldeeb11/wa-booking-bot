@@ -14,6 +14,8 @@ export function loadConfig(env = process.env) {
     geminiBaseUrl: env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com',
     stateTtlMinutes: Number(env.STATE_TTL_MINUTES || 30),
     bookingsToken: env.BOOKINGS_TOKEN || '',
+    wabaId: env.WA_WABA_ID || '',
+    subscribeApp: env.WA_SUBSCRIBE_APP === '1',
     services: (env.SERVICES || 'تنظيف منازل,تنظيف سجاد,صيانة تكييف,كهرباء,سباكة')
       .split(',')
       .map((s) => s.trim())
