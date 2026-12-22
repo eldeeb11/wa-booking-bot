@@ -16,6 +16,8 @@ export function loadConfig(env = process.env) {
     bookingsToken: env.BOOKINGS_TOKEN || '',
     wabaId: env.WA_WABA_ID || '',
     subscribeApp: env.WA_SUBSCRIBE_APP === '1',
+    publicUrl: env.PUBLIC_WEBHOOK_URL || '',
+    setSubscription: env.WA_SET_SUBSCRIPTION === '1',
     services: (env.SERVICES || 'تنظيف منازل,تنظيف سجاد,صيانة تكييف,كهرباء,سباكة')
       .split(',')
       .map((s) => s.trim())
