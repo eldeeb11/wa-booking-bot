@@ -110,3 +110,31 @@ test('a model reply that is not valid JSON is ignored', () => {
   assert.equal(parse('{"intent":"confirm"}', silent).intent, 'confirm');
   assert.equal(parse('```json\n{"intent":"reject","valid":false}\n```', silent).intent, 'reject');
 });
+
+test('an area the model also returns is stripped out of the date/time', async () => {
+  const understanding = modelFromMap({
+    'قصر النيل يوم الخميس الساعه 10': {
+      intent: 'provide_datetime',
+      valid: true,
+      dateTime: 'قصر النيل يوم الخميس الساعه   10',
+      area: 'قصر النيل',
+      reply: '',
+    },
+    أيوه: { intent: 'confirm', valid: true, reply: '' },
+  });
+  const h = await startHarness({ gemini: { enabled: true, ask: async () => null }, understanding });
+  try {
+    await h.text('احجز');
+    await h.text('سباكة');
+    const both = await h.text('قصر النيل يوم الخميس الساعه 10');
+    assert.match(both.reply, /الملخص/);
+    assert.match(both.reply, /يوم الخميس الساعه 10/);
+    assert.doesNotMatch(both.reply, /الميعاد: قصر النيل/);
+
+    await h.text('أيوه');
+    assert.equal(h.bot.bookings[0].dateTime, 'يوم الخميس الساعه 10');
+    assert.equal(h.bot.bookings[0].area, 'قصر النيل');
+  } finally {
+    await h.close();
+  }
+});
