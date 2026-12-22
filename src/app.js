@@ -87,7 +87,12 @@ export function createApp({ config, store, seen, whatsapp, bot, log = console })
       const mode = url.searchParams.get('hub.mode');
       const token = url.searchParams.get('hub.verify_token');
       const challenge = url.searchParams.get('hub.challenge') || '';
-      if (mode === 'subscribe' && config.verifyToken && token === config.verifyToken) {
+      const matched = Boolean(mode === 'subscribe' && config.verifyToken && token === config.verifyToken);
+      // Logged so a failed Meta handshake is visible: length and match, never the token.
+      log.log(
+        `[webhook] verify mode=${mode || '-'} tokenLen=${(token || '').length} expectedLen=${config.verifyToken.length} match=${matched}`,
+      );
+      if (matched) {
         return send(res, 200, challenge);
       }
       return send(res, 403, 'Forbidden');
