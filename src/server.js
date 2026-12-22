@@ -6,6 +6,7 @@ import { createGemini } from './gemini.js';
 import { createBot } from './bot.js';
 import { createApp } from './app.js';
 import { COPY } from './replies.js';
+import { logWhatsAppState } from './diagnostics.js';
 
 const config = loadConfig();
 
@@ -36,6 +37,14 @@ const server = http.createServer((req, res) => {
 
 server.listen(config.port, () => {
   console.log(`[startup] listening on :${config.port} (graph ${config.graphApiVersion}, gemini ${gemini.enabled ? config.geminiModel : 'off (keywords only)'})`);
+  logWhatsAppState({
+    phoneNumberId: config.phoneNumberId,
+    accessToken: config.accessToken,
+    wabaId: config.wabaId,
+    subscribe: config.subscribeApp,
+    apiVersion: config.graphApiVersion,
+    baseUrl: config.graphBaseUrl,
+  });
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
