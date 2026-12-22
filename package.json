@@ -1,0 +1,12 @@
+{
+  "name": "wa-booking-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone WhatsApp Cloud API booking bot (Egyptian Arabic) for Ibrahim's test number",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}
