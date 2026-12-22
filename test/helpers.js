@@ -17,7 +17,7 @@ export const BASE_CONFIG = {
   stateTtlMinutes: 30,
 };
 
-export async function startHarness({ config = {}, gemini, ttlMs } = {}) {
+export async function startHarness({ config = {}, gemini, understanding, ttlMs } = {}) {
   const cfg = { ...BASE_CONFIG, ...config };
   const store = new ConversationStore({ ttlMs: ttlMs ?? 30 * 60 * 1000 });
   const seen = new SeenStore();
@@ -31,6 +31,7 @@ export async function startHarness({ config = {}, gemini, ttlMs } = {}) {
   const bot = createBot({
     store,
     gemini: gemini || { ask: async () => null, enabled: false },
+    understanding,
     services: cfg.services,
     log: silent,
   });
