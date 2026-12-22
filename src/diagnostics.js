@@ -5,6 +5,9 @@ export async function logWhatsAppState({
   phoneNumberId,
   accessToken,
   appSecret = '',
+  verifyToken = '',
+  publicUrl = '',
+  setSubscription = false,
   wabaId = '',
   subscribe = false,
   apiVersion = 'v27.0',
@@ -47,6 +50,25 @@ export async function logWhatsAppState({
         log.log(`[diag] app-subscriptions ${app.id} -> ${JSON.stringify(json)}`);
       } catch (err) {
         log.log(`[diag] app-subscriptions failed -> ${String(err?.message || err)}`);
+      }
+    }
+
+    if (setSubscription && app?.id && appSecret && verifyToken && publicUrl) {
+      const token = encodeURIComponent(`${app.id}|${appSecret}`);
+      const qs = new URLSearchParams({
+        object: 'whatsapp_business_account',
+        callback_url: publicUrl,
+        fields: 'messages',
+        verify_token: verifyToken,
+        access_token: `${app.id}|${appSecret}`,
+      });
+      try {
+        const res = await fetchImpl(`${baseUrl}/${apiVersion}/${app.id}/subscriptions?${qs.toString()}`, { method: 'POST' });
+        log.log(`[diag] set-subscription ${app.id} -> ${res.status} ${JSON.stringify(await res.json().catch(() => ({})))}`);
+        const check = await fetchImpl(`${baseUrl}/${apiVersion}/${app.id}/subscriptions?access_token=${token}`);
+        log.log(`[diag] app-subscriptions(after) -> ${JSON.stringify(await check.json().catch(() => ({})))}`);
+      } catch (err) {
+        log.log(`[diag] set-subscription failed -> ${String(err?.message || err)}`);
       }
     }
 
