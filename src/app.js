@@ -52,12 +52,13 @@ export function createApp({ config, store, seen, whatsapp, bot, log = console })
         for (const msg of messages) {
           if (!msg?.from || !msg?.id) continue;
           if (!seen.claim(msg.id)) continue;
+          const pnid = value?.metadata?.phone_number_id || '-';
           if (msg.type !== 'text' || !msg.text?.body) {
-            log.log(`[inbound] from=${msg.from} type=${msg.type} id=${msg.id}`);
+            log.log(`[inbound] from=${msg.from} type=${msg.type} id=${msg.id} pnid=${pnid}`);
             await whatsapp.sendText(msg.from, botTextOnly());
             continue;
           }
-          log.log(`[inbound] from=${msg.from} type=text textLen=${msg.text.body.length} id=${msg.id}`);
+          log.log(`[inbound] from=${msg.from} type=text textLen=${msg.text.body.length} id=${msg.id} pnid=${pnid}`);
           try {
             const reply = await bot.handle({ from: msg.from, text: msg.text.body, name: msg.profile?.name });
             const result = await whatsapp.sendText(msg.from, reply);
