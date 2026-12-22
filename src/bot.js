@@ -198,7 +198,8 @@ export function createBot({
       if (result) {
         const applied = applyModel(result, current, from);
         if (applied) return applied;
-        if (result.reply) return cleanModelReply(result.reply);
+        const smallTalk = result.intent === 'other' || result.intent === 'greet';
+        if (smallTalk && result.reply) return cleanModelReply(result.reply);
       }
     }
 
