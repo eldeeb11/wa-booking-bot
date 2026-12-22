@@ -7,6 +7,7 @@ export const STATE = {
   DATETIME: 'datetime',
   AREA: 'area',
   CONFIRM: 'confirm',
+  EDIT: 'edit',
 };
 
 // Matching only: strip tashkeel/tatweel and unify alef/ya/ta-marbuta, then lowercase.
@@ -29,10 +30,12 @@ const WORDS = {
   book: ['احجز', 'حجز', 'احجزلي', 'بوكينج', 'book', 'booking', 'reserve'],
   prices: ['سعر', 'اسعار', 'بكام', 'كام', 'تكلفه', 'عرض', 'price', 'prices', 'cost'],
   human: ['موظف', 'بشري', 'انسان', 'اتكلم', 'كلمني', 'human', 'agent', 'support'],
-  cancel: ['الغاء', 'الغي', 'ألغي', 'الغى', 'cancel', 'بلاش', 'وقف'],
+  cancel: ['الغاء', 'الغي', 'الغى', 'cancel', 'بلاش', 'وقف'],
   thanks: ['شكرا', 'متشكر', 'تسلم', 'thanks', 'thank'],
   yes: ['اه', 'ايوه', 'اكيد', 'تمام', 'ماشي', 'اوكي', 'اوك', 'صح', 'موافق', 'تاكيد', 'اكد', 'yes', 'y', '1', 'ok', 'okay'],
   no: ['لا', 'لاء', 'لأ', 'غلط', 'تعديل', 'no', 'n', '0'],
+  edit: ['تعديل', 'اعدل', 'غير', 'غيّر', 'بدل', 'مش عايز', 'لأ مش'],
+  note: ['ملاحظ', 'ملاحظات', 'اكتب', 'سجل'],
 };
 
 const DAY_HINTS = [
@@ -45,7 +48,7 @@ const TIME_HINTS = ['الساعه', 'الصبح', 'العصر', 'الليل', '�
 // Address words win over time words: "١٢ شارع عباس" is an address, not a time.
 const ADDRESS_HINTS = [
   'شارع', 'ش', 'عماره', 'ميدان', 'حي', 'منطقه', 'بجوار', 'جنب', 'امام', 'فيلا', 'شقه',
-  'الدور', 'الطابق', 'كمبوند', 'مدينه', 'قريه', 'محافظه', 'مول', 'برج', 'عقار', 'شارعنا',
+  'الدور', 'الطابق', 'كمبوند', 'مدينه', 'قريه', 'محافظه', 'مول', 'برج', 'عقار',
 ];
 
 function hasWord(tokens, list) {
@@ -81,6 +84,7 @@ function cleanModelReply(text) {
 export function createBot({
   store,
   gemini = { ask: async () => null, enabled: false },
+  understanding = null,
   services = [],
   now = () => Date.now(),
   log = console,
@@ -91,18 +95,90 @@ export function createBot({
     return `BK-${randomBytes(2).toString('hex').toUpperCase()}`;
   }
 
-  async function freeChat(text, normalized) {
-    if (gemini.enabled) {
-      const answer = await gemini.ask(
-        'انت مساعد خدمه عملاء مصري لشركه خدمات منزليه. رد بالعاميه المصريه في سطرين بالكتير، ' +
-          'من غير ماركداون ومن غير لينكات. الخدمات المتاحه: ' +
-          `${services.join('، ')}. لو العميل عايز يحجز قوله يكتب كلمه (احجز).`,
-        text,
-      );
-      const clean = cleanModelReply(answer);
-      if (clean) return clean;
+  function askNext(draft) {
+    if (!draft.service) return COPY.askService(services);
+    if (!draft.dateTime) return COPY.askDateTime;
+    if (!draft.area) return COPY.askArea;
+    return COPY.summary(draft);
+  }
+
+  function createBooking(from, draft) {
+    const booking = {
+      ref: newRef(),
+      phone: from,
+      service: draft.service,
+      dateTime: draft.dateTime,
+      area: draft.area,
+      notes: draft.notes || '',
+      createdAt: new Date(now()).toISOString(),
+    };
+    bookings.push(booking);
+    if (bookings.length > 200) bookings.shift();
+    store.delete(from);
+    log.log(`[booking] ${JSON.stringify(booking)}`);
+    return COPY.confirmed(booking.ref);
+  }
+
+  // Model result → state machine. Returns null when the intent is not actionable.
+  function applyModel(result, draft, from) {
+    const next = { ...draft };
+    switch (result.intent) {
+      case 'provide_service':
+        if (result.valid && result.service) {
+          next.service = result.service;
+          next.state = STATE.DATETIME;
+          store.set(from, next);
+          return COPY.askDateTime;
+        }
+        return null;
+      case 'provide_datetime':
+        if (result.valid && result.dateTime) {
+          next.dateTime = result.dateTime;
+          next.state = STATE.AREA;
+          next.needTime = false;
+          store.set(from, next);
+          return COPY.askArea;
+        }
+        if (result.dateTime && hasDay(normalize(result.dateTime)) && !hasClockTime(normalize(result.dateTime))) {
+          next.dayText = result.dateTime;
+          next.needTime = true;
+          next.state = STATE.DATETIME;
+          store.set(from, next);
+          return COPY.askTime;
+        }
+        return null;
+      case 'provide_area':
+        if (result.valid && result.area) {
+          next.area = result.area;
+          next.state = STATE.CONFIRM;
+          store.set(from, next);
+          return COPY.summary(next);
+        }
+        return null;
+      case 'add_note':
+        if (result.note) {
+          next.notes = next.notes ? `${next.notes}، ${result.note}` : result.note;
+          next.state = next.service && next.dateTime && next.area ? STATE.CONFIRM : next.state;
+          store.set(from, next);
+          if (next.state === STATE.CONFIRM) return COPY.noteAdded(next.notes);
+          return COPY.noteAdded(next.notes);
+        }
+        return null;
+      case 'confirm':
+        if (next.service && next.dateTime && next.area) return createBooking(from, next);
+        store.set(from, next);
+        return askNext(next);
+      case 'reject':
+        next.state = STATE.EDIT;
+        store.set(from, next);
+        return COPY.askEdit;
+      case 'ask_price':
+        return COPY.priceInfo;
+      case 'ask_human':
+        return COPY.human;
+      default:
+        return null;
     }
-    return COPY.fallback;
   }
 
   async function handle({ from, text }) {
@@ -116,17 +192,19 @@ export function createBot({
       return COPY.cancelled;
     }
 
-    if (hasWord(tokens, WORDS.prices)) {
-      return COPY.prices(services);
+    // AI layer first: it understands corrections, notes and messy dates.
+    if (understanding && gemini.enabled) {
+      const result = await understanding.interpret({ text: raw, state: current.state, draft: current });
+      if (result) {
+        const applied = applyModel(result, current, from);
+        if (applied) return applied;
+        if (result.reply) return cleanModelReply(result.reply);
+      }
     }
 
-    if (hasWord(tokens, WORDS.human)) {
-      return COPY.human;
-    }
-
-    if (hasWord(tokens, WORDS.thanks) && current.state === STATE.IDLE) {
-      return COPY.thanks;
-    }
+    if (hasWord(tokens, WORDS.prices)) return COPY.priceInfo;
+    if (hasWord(tokens, WORDS.human)) return COPY.human;
+    if (hasWord(tokens, WORDS.thanks) && current.state === STATE.IDLE) return COPY.thanks;
 
     if (hasWord(tokens, WORDS.book)) {
       store.set(from, { state: STATE.SERVICE, updatedAt: now() });
@@ -134,17 +212,32 @@ export function createBot({
     }
 
     switch (current.state) {
+      case STATE.EDIT: {
+        if (normalized.includes('خدم')) {
+          store.set(from, { ...current, state: STATE.SERVICE });
+          return COPY.askService(services);
+        }
+        if (normalized.includes('ميعاد') || normalized.includes('وقت') || normalized.includes('يوم')) {
+          store.set(from, { ...current, state: STATE.DATETIME, needTime: false });
+          return COPY.askDateTime;
+        }
+        if (normalized.includes('منطق') || normalized.includes('عنوان')) {
+          store.set(from, { ...current, state: STATE.AREA });
+          return COPY.askArea;
+        }
+        return COPY.askEdit;
+      }
       case STATE.SERVICE: {
         if (normalized.length < 2) return COPY.askService(services);
         const next = { ...current, state: STATE.DATETIME, service: raw.slice(0, 80), updatedAt: now() };
+        if (next.dateTime && next.area) next.state = STATE.CONFIRM;
         store.set(from, next);
-        return COPY.askDateTime;
+        return askNext(next);
       }
       case STATE.DATETIME: {
         const time = hasClockTime(normalized);
         const day = hasDay(normalized);
 
-        // "الخميس" alone: keep the day, ask for the hour instead of accepting it.
         if (day && !time) {
           store.set(from, { ...current, state: STATE.DATETIME, dayText: raw.slice(0, 60), needTime: true, updatedAt: now() });
           return COPY.askTime;
@@ -152,8 +245,9 @@ export function createBot({
 
         if (current.needTime) {
           const combined = current.dayText ? `${current.dayText} ${raw}`.slice(0, 80) : raw.slice(0, 80);
-          store.set(from, { ...current, state: STATE.AREA, dateTime: combined, needTime: false, updatedAt: now() });
-          return COPY.askArea;
+          const draft = { ...current, state: current.area ? STATE.CONFIRM : STATE.AREA, dateTime: combined, needTime: false, updatedAt: now() };
+          store.set(from, draft);
+          return askNext(draft);
         }
 
         if (!time && !day) {
@@ -161,8 +255,9 @@ export function createBot({
           return COPY.badDateTime;
         }
 
-        store.set(from, { ...current, state: STATE.AREA, dateTime: raw.slice(0, 80), updatedAt: now() });
-        return COPY.askArea;
+        const filled = { ...current, state: current.area ? STATE.CONFIRM : STATE.AREA, dateTime: raw.slice(0, 80), updatedAt: now() };
+        store.set(from, filled);
+        return askNext(filled);
       }
       case STATE.AREA: {
         if (normalized.length < 2) return COPY.askArea;
@@ -172,29 +267,33 @@ export function createBot({
         return COPY.summary(draft);
       }
       case STATE.CONFIRM: {
-        if (hasWord(tokens, WORDS.yes)) {
-          const booking = {
-            ref: newRef(),
-            phone: from,
-            service: current.service,
-            dateTime: current.dateTime,
-            area: current.area,
-            createdAt: new Date(now()).toISOString(),
-          };
-          bookings.push(booking);
-          if (bookings.length > 200) bookings.shift();
-          store.delete(from);
-          log.log(`[booking] ${JSON.stringify(booking)}`);
-          return COPY.confirmed(booking.ref);
+        if (hasWord(tokens, WORDS.yes)) return createBooking(from, current);
+        if (hasWord(tokens, WORDS.no) || hasWord(tokens, WORDS.edit)) {
+          store.set(from, { ...current, state: STATE.EDIT, updatedAt: now() });
+          return COPY.askEdit;
         }
-        if (hasWord(tokens, WORDS.no)) {
-          store.set(from, { state: STATE.SERVICE, updatedAt: now() });
-          return COPY.restart;
+        const isNote = hasWord(tokens, WORDS.note) || normalized.startsWith('عايز') || normalized.startsWith('عاوز');
+        if (isNote) {
+          const note = raw.replace(/^(اكتب|سجل)\s*(في|ف)\s*الملاحظ(ات|ه)\s*/i, '').trim() || raw;
+          const draft = { ...current, notes: note.slice(0, 200), updatedAt: now() };
+          store.set(from, draft);
+          return COPY.noteAdded(draft.notes);
         }
         return COPY.confirmHint;
       }
-      default:
-        return freeChat(raw, normalized);
+      default: {
+        if (gemini.enabled) {
+          const answer = await gemini.ask(
+            'انت مساعد خدمه عملاء مصري لشركه خدمات منزليه. رد بالعاميه المصريه في سطرين بالكتير، ' +
+              'من غير ماركداون ومن غير لينكات. الخدمات المتاحه: ' +
+              `${services.join('، ')}. لو العميل عايز يحجز قوله يكتب كلمه (احجز).`,
+            raw,
+          );
+          const clean = cleanModelReply(answer);
+          if (clean) return clean;
+        }
+        return COPY.fallback;
+      }
     }
   }
 
