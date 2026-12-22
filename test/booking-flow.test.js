@@ -41,7 +41,7 @@ test('full booking flow: service, date/time, area, summary, confirm', async () =
   }
 });
 
-test('answering "لأ" at the summary restarts the booking at the service question', async () => {
+test('answering "لأ" at the summary offers a choice of what to change, and the new time wins', async () => {
   const h = await startHarness();
   try {
     await h.text('احجز');
@@ -51,11 +51,20 @@ test('answering "لأ" at the summary restarts the booking at the service questi
     assert.match(summary.reply, /الملخص/);
 
     const change = await h.text('لأ');
-    assert.match(change.reply, /من الأول|أنهي خدمة/);
+    assert.match(change.reply, /تعدل إيه/);
     assert.equal(h.bot.bookings.length, 0);
 
-    const service = await h.text('صيانة تكييف');
-    assert.match(service.reply, /الميعاد/);
+    const which = await h.text('الميعاد');
+    assert.match(which.reply, /الميعاد/);
+
+    const newTime = await h.text('الجمعة ٥ العصر');
+    assert.match(newTime.reply, /الملخص/);
+    assert.match(newTime.reply, /الجمعة ٥ العصر/);
+    assert.doesNotMatch(newTime.reply, /السبت/);
+
+    await h.text('أيوه');
+    assert.equal(h.bot.bookings[0].dateTime, 'الجمعة ٥ العصر');
+    assert.equal(h.bot.bookings[0].service, 'كهرباء');
   } finally {
     await h.close();
   }
@@ -92,7 +101,8 @@ test('price and human requests are answered without breaking the flow', async ()
   const h = await startHarness();
   try {
     const prices = await h.text('بكام التنظيف؟');
-    assert.match(prices.reply, /الخدمات المتاحة/);
+    assert.match(prices.reply, /بعد المعاينة/);
+    assert.doesNotMatch(prices.reply, /تنظيف منازل/);
 
     const human = await h.text('عايز أكلم موظف');
     assert.match(human.reply, /الفريق/);
