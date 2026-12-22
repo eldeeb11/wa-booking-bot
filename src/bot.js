@@ -32,22 +32,40 @@ const WORDS = {
   cancel: ['الغاء', 'الغي', 'ألغي', 'الغى', 'cancel', 'بلاش', 'وقف'],
   thanks: ['شكرا', 'متشكر', 'تسلم', 'thanks', 'thank'],
   yes: ['اه', 'ايوه', 'اكيد', 'تمام', 'ماشي', 'اوكي', 'اوك', 'صح', 'موافق', 'تاكيد', 'اكد', 'yes', 'y', '1', 'ok', 'okay'],
-  no: ['لا', 'لاء', 'مش', 'غلط', 'تعديل', 'no', 'n', '0'],
+  no: ['لا', 'لاء', 'لأ', 'غلط', 'تعديل', 'no', 'n', '0'],
 };
 
-const DATE_HINTS = [
+const DAY_HINTS = [
   'بكره', 'النهارده', 'اليوم', 'السبت', 'الاحد', 'الاتنين', 'الثلاثاء', 'الاربع',
-  'الخميس', 'الجمعه', 'الصبح', 'العصر', 'الليل', 'الظهر', 'المغرب', 'الساعه', 'يوم', 'شهر', 'بعد',
+  'الخميس', 'الجمعه', 'بعد', 'يوم', 'شهر', 'الجاي', 'الجيه',
+];
+
+const TIME_HINTS = ['الساعه', 'الصبح', 'العصر', 'الليل', 'بالليل', 'الظهر', 'المغرب', 'الفجر', 'بعد', 'ساعه'];
+
+// Address words win over time words: "١٢ شارع عباس" is an address, not a time.
+const ADDRESS_HINTS = [
+  'شارع', 'ش', 'عماره', 'ميدان', 'حي', 'منطقه', 'بجوار', 'جنب', 'امام', 'فيلا', 'شقه',
+  'الدور', 'الطابق', 'كمبوند', 'مدينه', 'قريه', 'محافظه', 'مول', 'برج', 'عقار', 'شارعنا',
 ];
 
 function hasWord(tokens, list) {
   return tokens.some((t) => list.includes(t));
 }
 
-function looksLikeDateTime(raw, normalized) {
-  if (normalized.length < 2) return false;
+function hasClockTime(normalized) {
   if (/\d/.test(normalized)) return true;
-  return DATE_HINTS.some((hint) => normalized.includes(hint));
+  return TIME_HINTS.some((hint) => normalized.includes(hint));
+}
+
+function hasDay(normalized) {
+  return DAY_HINTS.some((hint) => normalized.includes(hint));
+}
+
+// A time-only answer such as "الساعة ١ بليل" is not an address.
+function looksLikeTimeNotAddress(normalized) {
+  if (ADDRESS_HINTS.some((hint) => normalized.includes(hint))) return false;
+  if (normalized.split(' ').length > 6) return false;
+  return TIME_HINTS.some((hint) => normalized.includes(hint));
 }
 
 function cleanModelReply(text) {
@@ -123,15 +141,32 @@ export function createBot({
         return COPY.askDateTime;
       }
       case STATE.DATETIME: {
-        if (!looksLikeDateTime(raw, normalized)) {
+        const time = hasClockTime(normalized);
+        const day = hasDay(normalized);
+
+        // "الخميس" alone: keep the day, ask for the hour instead of accepting it.
+        if (day && !time) {
+          store.set(from, { ...current, state: STATE.DATETIME, dayText: raw.slice(0, 60), needTime: true, updatedAt: now() });
+          return COPY.askTime;
+        }
+
+        if (current.needTime) {
+          const combined = current.dayText ? `${current.dayText} ${raw}`.slice(0, 80) : raw.slice(0, 80);
+          store.set(from, { ...current, state: STATE.AREA, dateTime: combined, needTime: false, updatedAt: now() });
+          return COPY.askArea;
+        }
+
+        if (!time && !day) {
           store.set(from, { ...current, updatedAt: now() });
           return COPY.badDateTime;
         }
+
         store.set(from, { ...current, state: STATE.AREA, dateTime: raw.slice(0, 80), updatedAt: now() });
         return COPY.askArea;
       }
       case STATE.AREA: {
         if (normalized.length < 2) return COPY.askArea;
+        if (looksLikeTimeNotAddress(normalized)) return COPY.areaLooksLikeTime;
         const draft = { ...current, state: STATE.CONFIRM, area: raw.slice(0, 120), updatedAt: now() };
         store.set(from, draft);
         return COPY.summary(draft);
@@ -156,7 +191,7 @@ export function createBot({
           store.set(from, { state: STATE.SERVICE, updatedAt: now() });
           return COPY.restart;
         }
-        return COPY.summary(current);
+        return COPY.confirmHint;
       }
       default:
         return freeChat(raw, normalized);
