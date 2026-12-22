@@ -1,0 +1,32 @@
+name: keep-warm
+
+# Free-tier Render services sleep after ~15 minutes without traffic. This pings
+# /health every 5 minutes so the bot answers the first WhatsApp message instantly.
+# GitHub's shortest cron interval is 5 minutes and scheduled runs can start late
+# under load, so a rare sleep is still possible.
+
+on:
+  schedule:
+    # 05:00-21:55 UTC = 07:00-23:55 Cairo (Africa/Cairo, UTC+2 in winter)
+    - cron: '*/5 5-21 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /health
+        env:
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then echo "HEALTH_URL repo variable is not set"; exit 1; fi
+          for attempt in 1 2 3; do
+            code=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
+            echo "attempt $attempt -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          exit 1
